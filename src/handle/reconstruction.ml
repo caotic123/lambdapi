@@ -15,7 +15,13 @@ open Core
 let log = Logger.make 'h' "carc" "Carcara reconstruction"
 let log = log.pp
 let command : string Stdlib.ref = Stdlib.ref "carcara"
-let options = ["--expand-let-bindings"; "--allow-int-real-subtyping"]
+(* "--no-sharing": every term is printed in full. Otherwise Carcara names
+   each closed subterm with a definition [p_N], and its proofs unfold these
+   names with "simplify p_N": once a definition is lifted (see [Lift]), its
+   unfolding is an unreduced application, which the next tactic of the
+   proof does not expect. *)
+let options =
+  ["--expand-let-bindings"; "--allow-int-real-subtyping"; "--no-sharing"]
 
 (** [handle ss cmd] handles the command [cmd] in the state [ss], as in a
     file. It is [Command.handle], which this module cannot depend on: it is
@@ -57,181 +63,101 @@ let names : goal -> Term.term Extra.StrMap.t = fun goal ->
 
 (** Lifting of Carcara's commands. The symbols that Carcara declares for
     the terms of the goal (the keys of [names]) cannot be declared: the goal
-    variables are not symbols. Their declarations are removed, and they
-    become parameters of every symbol declared after them. A reference to a
-    lifted symbol [s] becomes [s x₁ … xₖ], where [x₁ … xₖ] are the
-    parameters that [s] got. It is done in one pass over the commands. *)
+    variables are not symbols. Their declarations are removed. The ones that
+    stand for variables of the goal become the parameters of every lemma:
+    all of them, used or not, since Carcara declares them before its
+    lemmas. The proof of a lemma is not changed: it only starts with tactics
+    that introduce the parameters and that give its meaning back to the
+    name [t] of each previous lemma, which is now [t x₁ … xₖ] where
+    [x₁ … xₖ] are the parameters. The lemmas are also renamed when the
+    current module already has a symbol of that name (e.g. the [t0] of a
+    previous call of the tactic), with [Name.get_safe_prefix]. With
+    "--no-sharing" (see [options]), the symbols that are declared are only
+    lemmas, with a proof. *)
 module Lift = struct
+  open Pos
   open Parsing.Syntax
   open Extra
 
-  (** The parameters so far, with their types (already lifted). *)
-  type params = (p_ident * p_term) list
-
-  (** The names of the parameters that each lifted symbol got, in order. *)
-  type arity = string list StrMap.t
-
-  (** [app_term arity t] replaces in [t] every symbol [s] of [arity] by [s]
-      applied to its parameters. Binders are not taken into account. *)
-  let rec app_term : arity -> p_term -> p_term = fun arity t ->
-    (* [app_vars t xs] is the term [t x₁ … xₖ]. *)
-    let rec app_vars : p_term -> string list -> p_term = fun t xs ->
-      match xs with
-      | [] -> t
-      | x :: xs ->
-          let var = {t with elt = P_Iden ({t with elt = ([], x)}, false)} in
-          app_vars {t with elt = P_Appl (t, var)} xs
+  (** [lift names sign cmds] lifts the lemmas of [cmds] over the symbols
+      whose name is in [names], and gives them names that the signature
+      [sign] does not have. It fails on a definition, which Carcara does not
+      produce with "--no-sharing". *)
+  let lift :
+    Term.term StrMap.t -> Sign.t -> p_command list -> p_command list =
+    fun names sign cmds ->
+    (* The parameters: the variables of the goal that Carcara declares, with
+       their types, in the order of the file. A symbol of the goal is not a
+       parameter: the lemmas refer to the symbol itself, which assumes that
+       the file is in the encoding of Carcara's library (the Stdlib), and
+       that the symbol is in scope under this name. *)
+    let param cmd =
+      match cmd.elt with
+      | P_symbol {p_sym_nam = x; p_sym_typ = Some a; _} ->
+          begin match StrMap.find_opt x.elt names with
+          | None | Some (Term.Symb _) -> None
+          | Some _ -> Some (x, a)
+          end
+      | _ -> None
     in
-    match t.elt with
-    | P_Iden ({elt = ([], s); _}, _) when StrMap.mem s arity ->
-        app_vars t (StrMap.find s arity)
-    | P_Type | P_Iden _ | P_Wild | P_Patt _ | P_NLit _ | P_SLit _ -> t
-    | P_Meta (m, ts) -> {t with elt = P_Meta (m, Array.map (app_term arity) ts)}
-    | P_Appl (u, v) -> {t with elt = P_Appl (app_term arity u, app_term arity v)}
-    | P_Arro (u, v) -> {t with elt = P_Arro (app_term arity u, app_term arity v)}
-    | P_Wrap u -> {t with elt = P_Wrap (app_term arity u)}
-    | P_Expl u -> {t with elt = P_Expl (app_term arity u)}
-    | P_Abst (ps, u) ->
-        {t with elt = P_Abst (app_params arity ps, app_term arity u)}
-    | P_Prod (ps, u) ->
-        {t with elt = P_Prod (app_params arity ps, app_term arity u)}
-    | P_LLet (y, ps, a, u, v) ->
-        {t with elt =
-           P_LLet (y, app_params arity ps, app_term_opt arity a,
-                   app_term arity u, app_term arity v)}
-
-  (** [app_term_opt arity t] is [app_term] on an optional term. *)
-  and app_term_opt : arity -> p_term option -> p_term option = fun arity t ->
-    match t with
-    | None -> None
-    | Some t -> Some (app_term arity t)
-
-  (** [app_params arity ps] is [app_term] on the types of the binder or
-      symbol arguments [ps]. *)
-  and app_params : arity -> p_params list -> p_params list = fun arity ps ->
-    match ps with
-    | [] -> []
-    | (ids, a, impl) :: ps ->
-        (ids, app_term_opt arity a, impl) :: app_params arity ps
-
-  (** [app_tactic arity t] is [app_term] on the terms of the tactic [t]. *)
-  let rec app_tactic : arity -> p_tactic -> p_tactic = fun arity t ->
-    match t.elt with
-    | P_tac_and (t1, t2) ->
-        {t with elt = P_tac_and (app_tactic arity t1, app_tactic arity t2)}
-    | P_tac_orelse (t1, t2) ->
-        {t with elt = P_tac_orelse (app_tactic arity t1, app_tactic arity t2)}
-    | P_tac_repeat u -> {t with elt = P_tac_repeat (app_tactic arity u)}
-    | P_tac_try u -> {t with elt = P_tac_try (app_tactic arity u)}
-    | P_tac_all_hyps u -> {t with elt = P_tac_all_hyps (app_term arity u)}
-    | P_tac_first_hyp u -> {t with elt = P_tac_first_hyp (app_term arity u)}
-    | P_tac_apply u -> {t with elt = P_tac_apply (app_term arity u)}
-    | P_tac_change u -> {t with elt = P_tac_change (app_term arity u)}
-    | P_tac_eval u -> {t with elt = P_tac_eval (app_term arity u)}
-    | P_tac_refine u -> {t with elt = P_tac_refine (app_term arity u)}
-    | P_tac_have (y, u) -> {t with elt = P_tac_have (y, app_term arity u)}
-    | P_tac_set (y, u) -> {t with elt = P_tac_set (y, app_term arity u)}
-    | P_tac_rewrite (b, p, u) ->
-        {t with elt = P_tac_rewrite (b, p, app_term arity u)}
-    | _ -> t
-
-  (** [app_proof arity p] is [app_term] on the terms of the proof [p], a
-      list of subproofs. A subproof is a list of tactics, each with its own
-      subproofs. *)
-  let app_proof : arity -> p_proof -> p_proof = fun arity p ->
-    let rec proof : p_proof -> p_proof = fun p ->
-      match p with
-      | [] -> []
-      | sp :: p -> subproof sp :: proof p
-    and subproof : p_subproof -> p_subproof = fun sp ->
-      match sp with
-      | [] -> []
-      | Tactic (t, p) :: sp ->
-          Tactic (app_tactic arity t, proof p) :: subproof sp
+    let params = List.filter_map param cmds in
+    let args = List.map (fun (x, a) -> [Some x], Some a, false) params in
+    (* The tactics at the start of the proof of the lemma at [pos], given
+       the old and the new name of each previous lemma. *)
+    let intro pos previous =
+      let ident x = Pos.make pos (P_Iden (Pos.make pos ([], x), false)) in
+      let step t = Tactic (Pos.make pos t, []) in
+      let applied t =
+        let app t (x, _) = Pos.make pos (P_Appl (t, ident x.elt)) in
+        List.fold_left app (ident t) params
+      in
+      let set (old, name) =
+        if params = [] && old = name then None
+        else Some (step (P_tac_set (Pos.make pos old, applied name)))
+      in
+      let assume =
+        match params with
+        | [] -> []
+        | _ -> [step (P_tac_assume (List.map (fun (x, _) -> Some x) params))]
+      in
+      assume @ List.filter_map set previous
     in
-    proof p
-
-  (** [intro pos params p] is the proof [p] starting with the tactic
-      [assume x₁ … xₖ], at the position [pos]: a proof script does not
-      introduce the arguments of its symbol. *)
-  let intro : Pos.popt -> params -> p_proof -> p_proof = fun pos params p ->
-    let rec idents : params -> p_ident option list = fun params ->
-      match params with
-      | [] -> []
-      | (x, _) :: params -> Some x :: idents params
+    (* For each root, the greatest index of the symbols of [sign]
+       ([Name.add_name] would keep the last one instead). *)
+    let add s _ used =
+      let r, i = Name.root_and_index s in
+      let greatest j = Some (match j with Some j -> max i j | None -> i) in
+      StrMap.update r greatest used
     in
-    match params with
-    | [] -> p
-    | _ ->
-        let assume = Tactic (Pos.make pos (P_tac_assume (idents params)), []) in
-        match p with
-        | [] -> [[assume]]
-        | sp :: p -> (assume :: sp) :: p
-
-  (** [lift_symbol arity params ps] adds [params] in front of the arguments
-      of the symbol [ps], introduces them at the start of its proof, and
-      applies the symbols of [arity] to their parameters. *)
-  let lift_symbol : arity -> params -> p_symbol -> p_symbol =
-    fun arity params ps ->
-    let rec args : params -> p_params list = fun params ->
-      match params with
-      | [] -> []
-      | (x, a) :: params -> ([Some x], Some a, false) :: args params
+    let used = StrMap.fold add Timed.(!(sign.sign_symbols)) StrMap.empty in
+    (* [previous] are the lemmas before [cmd], last one first. *)
+    let command (used, previous, acc) cmd =
+      match cmd.elt with
+      | P_symbol {p_sym_nam = x; _} when StrMap.mem x.elt names ->
+          used, previous, acc
+      | P_symbol ps ->
+          let old = ps.p_sym_nam.elt and pos = ps.p_sym_nam.pos in
+          if ps.p_sym_trm <> None then
+            fatal pos "Unexpected definition of %s (shared terms)." old;
+          let name, used = Name.get_safe_prefix old used in
+          let proof =
+            match intro pos (List.rev previous), ps.p_sym_prf with
+            | _, None -> None
+            | [], prf -> prf
+            | steps, Some ([], e) -> Some ([steps], e)
+            | steps, Some (first :: others, e) ->
+                Some ((steps @ first) :: others, e)
+          in
+          let ps =
+            { ps with p_sym_nam = {ps.p_sym_nam with elt = name}
+            ; p_sym_arg = args @ ps.p_sym_arg
+            ; p_sym_prf = proof }
+          in
+          used, (old, name) :: previous, {cmd with elt = P_symbol ps} :: acc
+      | _ -> used, previous, cmd :: acc
     in
-    let proof =
-      match ps.p_sym_prf with
-      | None -> None
-      | Some (p, e) ->
-          Some (intro ps.p_sym_nam.pos params (app_proof arity p), e)
-    in
-    { ps with
-      p_sym_arg = args params @ app_params arity ps.p_sym_arg
-    ; p_sym_typ = app_term_opt arity ps.p_sym_typ
-    ; p_sym_trm = app_term_opt arity ps.p_sym_trm
-    ; p_sym_prf = proof }
-
-  (** [lift_commands names rev_params arity cmds] lifts the commands [cmds],
-      where [rev_params] are the parameters so far, last one first, and
-      [arity] the symbols lifted so far. *)
-  let rec lift_commands :
-    Term.term StrMap.t -> params -> arity -> p_command list -> p_command list
-    = fun names rev_params arity cmds ->
-    let rec names_of : params -> string list = fun params ->
-      match params with
-      | [] -> []
-      | (x, _) :: params -> x.elt :: names_of params
-    in
-    let is_global : string -> bool = fun x ->
-      match StrMap.find_opt x names with
-      | Some (Term.Symb _) -> true
-      | _ -> false
-    in
-    match cmds with
-    | [] -> []
-    | {elt = P_symbol {p_sym_nam = x; _}; _} :: cmds when is_global x.elt ->
-        (* A symbol of the goal: not declared and not lifted, the later
-           commands refer to the symbol itself. This assumes that the file
-           is in the encoding of Carcara's library (the Stdlib), and that
-           the symbol is in scope under this name. *)
-        lift_commands names rev_params arity cmds
-    | {elt = P_symbol {p_sym_nam = x; p_sym_typ = Some a; _}; _} :: cmds
-      when StrMap.mem x.elt names ->
-        (* A variable of the goal: not declared, a parameter from now on. Its
-           type may use the symbols lifted so far. *)
-        lift_commands names ((x, app_term arity a) :: rev_params) arity cmds
-    | ({elt = P_symbol ps; _} as cmd) :: cmds ->
-        let params = List.rev rev_params in
-        let cmd = {cmd with elt = P_symbol (lift_symbol arity params ps)} in
-        (* [ps] is added to [arity] after it is lifted: it does not refer
-           to itself. *)
-        let arity = StrMap.add ps.p_sym_nam.elt (names_of params) arity in
-        cmd :: lift_commands names rev_params arity cmds
-    | cmd :: cmds -> cmd :: lift_commands names rev_params arity cmds
-
-  (** [lift names cmds] lifts the symbols of [cmds] whose name is in
-      [names]. *)
-  let lift : Term.term StrMap.t -> p_command list -> p_command list =
-    fun names cmds -> lift_commands names [] StrMap.empty cmds
+    let _, _, acc = List.fold_left command (used, [], []) cmds in
+    List.rev acc
 end
 
 (** [handle_onfly_commands names cmds ss] handles the commands [cmds] in
@@ -246,14 +172,14 @@ let rec handle_onfly_commands :
     | {elt=P_symbol ps; _} when Extra.StrMap.mem ps.p_sym_nam.elt names ->
         handle_onfly_commands names cmds ss
     | {elt=P_symbol ps; pos} when Sign.mem ss.signature ps.p_sym_nam.elt ->
-        (* A symbol of Carcara (e.g. a step [t0] or a definition [p_1])
-           with the name of a symbol of the current module: it does not
-           stand for a term of the goal, and cannot be declared. *)
+        (* A symbol of Carcara (e.g. a step [t0]) with the name of a symbol
+           of the current module: it does not stand for a term of the
+           goal, and cannot be declared. [Lift] renames them, so this is
+           not expected. *)
         fatal pos "Lambdapi's symbol %s clashes with a symbol of the module."
           ps.p_sym_nam.elt
     | {elt=P_require _ | P_symbol _; _} as cmd ->
-        (* Compile the command (for a definition, its right side) and add
-           it to [ss]. *)
+        (* Check the command and add it to [ss]. *)
         handle_onfly_commands names cmds (Stdlib.(!handle) ss cmd)
     | {pos; _} ->
         fatal pos "Command not produced by Carcara's Lambdapi backend."
@@ -273,7 +199,7 @@ let inject :
       | cmd -> cmd :: to_list cmds
       | exception Stream.Failure -> []
     in
-    let cmds = Lift.lift names (to_list cmds) in
+    let cmds = Lift.lift names ss.signature (to_list cmds) in
     if Logger.log_enabled() then
       List.iter (log "lifted: %a" Parsing.Pretty.command) cmds;
     let cmds = Stream.of_list cmds in

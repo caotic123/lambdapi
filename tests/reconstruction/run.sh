@@ -55,7 +55,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ ${#files[@]} -eq 0 ]; then
-    mapfile -t files < <(cd "$here" && find . -name '*.lp' | sed 's|^\./||' | sort)
+    # Not "mapfile": the bash of macOS (3.2) does not have it.
+    files=()
+    while IFS= read -r f; do files+=("$f"); done \
+        < <(cd "$here" && find . -name '*.lp' | sed 's|^\./||' | sort)
 fi
 
 die() { echo "error: $*" >&2; exit 2; }
