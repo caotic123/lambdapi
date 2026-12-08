@@ -784,13 +784,13 @@ let handle (ss:Sig_state.t) (sym_pos:popt) (priv:bool)
             | Holey -> tac_admit ss sym_pos ps gt
             | Proof {problem; output; l2y; hyps = why3_hyps} ->
                 if Logger.log_enabled() then log "proof:@.%s" output;
-                (* The translation of the proof by Carcara, as a syntax
-                   tree. It is not used yet: the goal is admitted. *)
+                (* The translation of the proof by Carcara is checked, but
+                   it is not used yet: the goal is admitted. *)
                 let goal =
                   {Reconstruction.hyps = gt.goal_hyps;
                    target = gt.goal_type; l2y; why3_hyps}
                 in
-                ignore (Reconstruction.output ss pos ~goal ~problem ~output);
+                Reconstruction.replay ss pos ~goal ~problem ~output;
                 tac_admit ss sym_pos ps gt
             end
         | _ -> assert false

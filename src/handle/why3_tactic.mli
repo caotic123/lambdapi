@@ -11,8 +11,8 @@ type l2y =
   (** Mapping of type symbols. *)
   ; t2ts : (Term.term * Why3.Ty.tysymbol) list
   (** Mapping of non-Why3 subtypes. *)
-  ; v2tv : (Term.var * Why3.Ty.tvsymbol) list
-  (** Mapping of type variables. *)
+  ; v2ts : (Term.var * Why3.Ty.tysymbol) list
+  (** Mapping of sort variables, which are abstract types. *)
   ; s2ls : (Term.sym * (Why3.Term.lsymbol * bool)) list
   (** Mapping of function symbols. [true] is for predicates. *)
   ; v2ls : (Term.var * (Why3.Term.lsymbol * bool)) list

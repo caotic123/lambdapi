@@ -1,40 +1,37 @@
-// What the why3 tactic does to the goal before CVC5 sees it, and what that
-// leaves to the reconstruction. See README.md.
+// What the why3 tactic does to the goal before CVC5 sees it. See README.md.
 require open Stdlib.Set Stdlib.Prop Stdlib.FOL;
 require alethe.core alethe.prop alethe.rare.prop alethe.quant;
 
 prover "CVC5";
 prover_timeout 10;
 
-constant symbol nat : Set;
-constant symbol zero : τ nat;
-constant symbol succ : τ nat → τ nat;
-symbol even : τ nat → Prop;
+constant symbol num : Set;
+constant symbol zero : τ num;
+constant symbol succ : τ num → τ num;
+symbol ev : τ num → Prop;
 
-symbol plus : τ nat → τ nat → τ nat;
+symbol plus : τ num → τ num → τ num;
 rule plus zero $n ↪ $n;
 
 symbol two ≔ succ (succ zero);
 
-symbol P : (τ nat → Prop) → Prop;
+symbol P : (τ num → Prop) → Prop;
 
 // Rewrite rules and definitions are not sent to Why3: unfold them first.
-opaque symbol rule_unfold : π (even zero) → π (even (plus zero zero)) ≔
+opaque symbol rule_unfold : π (ev zero) → π (ev (plus zero zero)) ≔
 begin simplify plus; why3 end;
 
 opaque symbol def_unfold :
-  π (`∀ n, even n ⇒ even (succ (succ n))) → π (even zero) → π (even two) ≔
+  π (`∀ n, ev n ⇒ ev (succ (succ n))) → π (ev zero) → π (ev two) ≔
 begin simplify two; why3 end;
 
 // P is higher-order, so both formulas become the same opaque atom X (they
-// are convertible). X is a constant of the problem that no variable of the
-// goal stands for: a hole of type Prop.
+// are convertible).
 opaque symbol opaque_atom :
-  π (P (λ x, even (plus zero x))) → π (P (λ x, even x)) ≔
+  π (P (λ x, ev (plus zero x))) → π (P (λ x, ev x)) ≔
 begin why3 end;
 
 // cvc5.drv simplifies the goal to true (A ⇒ A → ⊤, then the unused ∃ is
-// dropped), so the theorem is π ⊤. The remaining hole π ⊤ → π G needs an
-// element of τ nat, which is not provable in general (empty types).
-opaque symbol empty_type : π (`∃ n, even n ⇒ even n) ≔
+// dropped), so the theorem is π ⊤.
+opaque symbol empty_type : π (`∃ n, ev n ⇒ ev n) ≔
 begin why3 end;

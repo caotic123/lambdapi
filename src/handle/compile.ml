@@ -124,8 +124,15 @@ let rec compile : Command.compiler = fun ss mp ->
       end
     end
 
-(* The reconstruction of SMT proofs handles commands from a tactic. *)
+(* The reconstruction of SMT proofs handles commands from a tactic, and
+   runs proof scripts of its own. *)
 let () = Stdlib.(Reconstruction.handle := Command.handle compile)
+let () =
+  let tactics ss ps prf =
+    fst (Parsing.Syntax.fold_proof (Tactic.handle ss None false) (ps, None)
+           prf)
+  in
+  Stdlib.(Reconstruction.tactics := tactics)
 
 (** [compile_file fname] looks for a package configuration file for [fname]
     and compiles [fname]. *)

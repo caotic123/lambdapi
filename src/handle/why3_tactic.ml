@@ -65,11 +65,16 @@ let smt_proofs : bool ref = ref false
     literals as single tokens (e.g. 1/4, -1.5). Turn off the statistics
     that the command of Why3 asks for ("--stats-internal"), so that the
     output is only the answer and the proof, which Carcara reads as it
-    is. *)
+    is. Instantiate quantifiers by enumeration ("--enum-inst") before
+    answering "unknown": without it, CVC5 1.3.4 does not prove a problem
+    in which no ground term triggers E-matching, e.g. ∃x∀y R x y ⊢
+    ∀y∃x R x y. Look for finite models as well ("--finite-model-find"):
+    enumeration alone does not end on ∀y∃x E (f x) y, ∀y∃x E (g x) y ⊢
+    ∀z∃x E (f (g x)) z with E transitive and a congruence for f. *)
 let cvc5_proof_options =
   "--dump-proofs --proof-format-mode=alethe --proof-granularity=dsl-rewrite \
    --proof-alethe-res-pivots --proof-elim-subtypes --print-arith-lit-token \
-   --no-stats --no-stats-internal"
+   --no-stats --no-stats-internal --enum-inst --finite-model-find"
 
 (** [why3_config] is the Why3 configuration read from the configuration file
    (["~/.why3.conf"] usually). For more information, visit the Why3
@@ -96,8 +101,8 @@ type l2y =
   (* Mapping of type symbols. *)
   ; t2ts : (term * Why3.Ty.tysymbol) list
   (* Mapping of non-Why3 subtypes. *)
-  ; v2tv : (var * Why3.Ty.tvsymbol) list
-  (* Mapping of type variables. *)
+  ; v2ts : (var * Why3.Ty.tysymbol) list
+  (* Mapping of sort variables, which are abstract types. *)
   ; s2ls : (sym * (Why3.Term.lsymbol * bool)) list
   (* Mapping of function symbols. [true] is for predicates. *)
   ; v2ls : (var * (Why3.Term.lsymbol * bool)) list
@@ -122,19 +127,44 @@ type output_solver =
   | Holey (** Valid, but no proof was asked for. *)
 
 let empty_l2y =
-  {s2ts=[]; v2tv=[]; t2ts=[]; s2ls=[]; v2ls=[]; v2vs=[]; t2ls=[]}
+  {s2ts=[]; v2ts=[]; t2ts=[]; s2ls=[]; v2ls=[]; v2vs=[]; t2ls=[]}
 
 let l2y ppf m =
   let open Debug.D in
   Base.out ppf
-    "{s2ts=%a; v2tv=%a; t2ts=%a; s2ls=%a; v2ls=%a; v2vs=%a; t2ls=%a}"
+    "{s2ts=%a; v2ts=%a; t2ts=%a; s2ls=%a; v2ls=%a; v2vs=%a; t2ls=%a}"
     (list (pair sym Why3.Pretty.print_ts)) m.s2ts
-    (list (pair var Why3.Pretty.print_tv)) m.v2tv
+    (list (pair var Why3.Pretty.print_ts)) m.v2ts
     (list (pair term Why3.Pretty.print_ts)) m.t2ts
     (list (pair sym (pair Why3.Pretty.print_ls bool))) m.s2ls
     (list (pair var (pair Why3.Pretty.print_ls bool))) m.v2ls
     (list (pair var Why3.Pretty.print_vs)) m.v2vs
     (list (pair term Why3.Pretty.print_ls)) m.t2ls
+
+(** [fresh_id name] is a Why3 identifier for the Lambdapi symbol or variable
+    [name], with a name that the printer of the driver keeps as it is, so
+    that the names of the SMT-LIB problem, hence of the proof, are the ones
+    of the map [l2y]. The printer renames an identifier that SMT-LIB cannot
+    write ([ev'] becomes [evqt], [Ψ] becomes [zzzz]), that is a name of
+    SMT-LIB or of a prover ([not], [true], [map], [member]: the list is
+    private to Why3), or that another identifier already has. So the name
+    is made of the letters and digits of [name], then ["_"] and a number
+    that no other identifier of the task has ([ev_3]). Such a name is not
+    one of Alethe ([cl]) or of Carcara's translation either ([a0], [t1],
+    [hGoal]). [reset_ids ()] starts the numbers of a new task. *)
+let fresh_id, reset_ids =
+  let n = Stdlib.ref 0 in
+  let fresh_id name =
+    let letter = function 'a'..'z' | 'A'..'Z' -> true | _ -> false in
+    let keep c = if letter c || ('0' <= c && c <= '9') then c else '_' in
+    let parts = String.split_on_char '_' (String.map keep name) in
+    let base = String.concat "_" (List.filter (fun p -> p <> "") parts) in
+    let base = if base <> "" && letter base.[0] then base else "x" ^ base in
+    let i = Stdlib.(!n) in
+    Stdlib.incr n;
+    Why3.Ident.id_fresh (Printf.sprintf "%s_%d" base i)
+  in
+  fresh_id, fun () -> Stdlib.(n := 0)
 
 (** Translation functions below raise Exit if a term cannot be
     translated. They return an update l2y map as well because mappings are
@@ -151,7 +181,7 @@ let rec translate_set m t =
         match List.assoc_opt s m.s2ts with
         | Some s' -> m, s'
         | None ->
-            let id = Why3.Ident.id_fresh s.sym_name in
+            let id = fresh_id s.sym_name in
             let s' = Why3.Ty.create_tysymbol id [] Why3.Ty.NoDef in
             if Logger.log_enabled() then
               log "add tysymbol %a" Why3.Pretty.print_ts s';
@@ -160,8 +190,8 @@ let rec translate_set m t =
       m, Why3.Ty.ty_app s ts
   | Vari x, [] ->
       begin
-        match List.assoc_eq_opt eq_vars x m.v2tv with
-        | Some tv -> m, Why3.Ty.ty_var tv
+        match List.assoc_eq_opt eq_vars x m.v2ts with
+        | Some ts -> m, Why3.Ty.ty_app ts []
         | None -> raise Exit
       end
   | _ -> raise Exit
@@ -220,6 +250,17 @@ let translate_fun_type cfg =
         m, List.rev acc, a
   in aux []
 
+(** [unfolds s t] is the weak head normal form of [t], whose head symbol is
+    [s], if [s] has a definition or rewriting rules and the head symbol of
+    this normal form is not [s]. *)
+let unfolds : sym -> term -> term option = fun s t ->
+  if !(s.sym_def) = None && !(s.sym_rules) = [] then None
+  else
+    let t' = Eval.whnf [] t in
+    match get_args t' with
+    | Symb s', _ when s' == s -> None
+    | _ -> Some t'
+
 (** [translate_term cfg m t] tries to translate a Lambdapi term [t:T _] to a
     Why3 term. *)
 let rec translate_term cfg m t =
@@ -227,6 +268,9 @@ let rec translate_term cfg m t =
   match get_args t with
   | Symb s, ts ->
       begin
+        match unfolds s t with
+        | Some t -> translate_term cfg m t
+        | None ->
         match List.assoc_eq_opt (==) s m.s2ls with
         | Some(_, true) -> assert false
         | Some(s, false) ->
@@ -234,7 +278,7 @@ let rec translate_term cfg m t =
             m, Why3.Term.t_app_infer s ts
         | None ->
             let m, tys, a = translate_fun_type cfg m !(s.sym_type) in
-            let id = Why3.Ident.id_fresh s.sym_name in
+            let id = fresh_id s.sym_name in
             let f = Why3.Term.create_fsymbol id tys a in
             if Logger.log_enabled() then
               log "add psymbol %a : %a → %a" Why3.Pretty.print_ls f
@@ -255,7 +299,7 @@ let rec translate_term cfg m t =
             | Some(s, false) ->
                 let m, ts = translate_terms cfg m ts in
                 m, Why3.Term.t_app_infer s ts
-            | None -> assert false
+            | None -> raise Exit (* variable that the task does not have *)
       end
   | _ -> raise Exit
 
@@ -272,7 +316,7 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
       let sym = List.assoc_eq (Eval.eq_modulo []) t m.t2ls in
       m, Why3.Term.ps_app sym []
     with Not_found ->
-      let sym = Why3.Term.create_psymbol (Why3.Ident.id_fresh "X") [] in
+      let sym = Why3.Term.create_psymbol (fresh_id "X") [] in
       if Logger.log_enabled() then
         log "abstract [%a] as psymbol %a" term t Why3.Pretty.print_ls sym;
       {m with t2ls = (t,sym)::m.t2ls}, Why3.Term.ps_app sym []
@@ -306,7 +350,7 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
   | Symb s, [a;Abst(_,t)] when s == cfg.symb_ex ->
       let m,a = translate_set m a
       and x,t = unbind t in
-      let id = Why3.Ident.id_fresh (base_name x) in
+      let id = fresh_id (base_name x) in
       let v = Why3.Term.create_vsymbol id a in
       if Logger.log_enabled() then
         log "add vsymbol %a" Why3.Pretty.print_vs v;
@@ -317,7 +361,7 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
   | Symb s, [a;Abst(_,t)] when s == cfg.symb_all ->
       let m,a = translate_set m a
       and x,t = unbind t in
-      let id = Why3.Ident.id_fresh (base_name x) in
+      let id = fresh_id (base_name x) in
       let v = Why3.Term.create_vsymbol id a in
       if Logger.log_enabled() then
         log "add vsymbol %a" Why3.Pretty.print_vs v;
@@ -340,6 +384,9 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
       end
   | Symb s, ts ->
       begin
+        match unfolds s t with
+        | Some t -> translate_prop cfg m t
+        | None ->
         match List.assoc_eq_opt (==) s m.s2ls with
         | Some(_, false) -> assert false
         | Some(s, true) ->
@@ -353,7 +400,7 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
             begin
               try
                 let m, tys = translate_pred_type cfg m !(s.sym_type) in
-                let id = Why3.Ident.id_fresh s.sym_name in
+                let id = fresh_id s.sym_name in
                 let f = Why3.Term.create_psymbol id tys in
                 if Logger.log_enabled() then
                   log "add psymbol %a : %a" Why3.Pretty.print_ls f
@@ -366,6 +413,36 @@ let rec translate_prop : config -> l2y -> term -> l2y * Why3.Term.term =
       end
   | _ -> default m t
 
+(** [translate_hyp cfg m a] tries to translate the type [a] of a hypothesis
+    to a Why3 proposition: [P t] is [t], [P t → b] is an implication and
+    [Π x : T s, b] is a universal quantification. With the rules of the
+    Stdlib, these products are the normal forms of [P (t ⇒ _)] and
+    [P (∀ _)]. *)
+let rec translate_hyp : config -> l2y -> term -> l2y * Why3.Term.term =
+  fun cfg m a ->
+  match unfold a with
+  | Prod(d,b) ->
+      begin
+        match get_args d with
+        | Symb s, [t] when s == cfg.symb_P && not (binder_occur b) ->
+            let m, t = translate_prop cfg m t in
+            let _, b = unbind b in
+            let m, b = translate_hyp cfg m b in
+            m, Why3.Term.t_implies t b
+        | Symb s, [t] when s == cfg.symb_T ->
+            let m, t = translate_set m t
+            and x, b = unbind b in
+            let v = Why3.Term.create_vsymbol (fresh_id (base_name x)) t in
+            let m = {m with v2vs = (x,v)::m.v2vs} in
+            let m, b = translate_hyp cfg m b in
+            m, Why3.Term.t_forall_close [v] [] b
+        | _ -> raise Exit
+      end
+  | _ ->
+      match get_args a with
+      | Symb s, [t] when s == cfg.symb_P -> translate_prop cfg m t
+      | _ -> raise Exit
+
 (** [translate_goal ss pos env g] translates the hypotheses [env] and the goal
     [g] into a Why3 task. It also returns the map of the translation and the
     translated hypotheses, with their names. *)
@@ -374,21 +451,24 @@ let translate_goal :
       -> Why3.Task.task * l2y * (string * Why3.Term.term) list =
   fun ss pos env g ->
   let cfg = get_config ss pos in
+  reset_ids ();
   (* Translate environment. *)
   let translate_env_elt (name,(x,a,_)) (m,hyps) =
     (*if Logger.log_enabled() then log "translate_env_elt %a %a %s : %a"
       l2y m Debug.D.(list (pair string Why3.Pretty.print_term)) hyps
       name term a;*)
     match get_args a with
-    | Symb s, [] when s == cfg.symb_Set -> (* type variable *)
-        let id = Why3.Ident.id_fresh name in
-        let tv = Why3.Ty.create_tvsymbol id in
+    | Symb s, [] when s == cfg.symb_Set ->
+        (* A sort variable is a fixed but arbitrary sort: it is declared as
+           an abstract type, not as a type variable, which the SMT-LIB
+           printer does not accept ("polymorphism must be encoded"). *)
+        let ts = Why3.Ty.create_tysymbol (fresh_id name) [] Why3.Ty.NoDef in
         if Logger.log_enabled() then
-          log "add tvsymbol %a" Why3.Pretty.print_tv tv;
-        {m with v2tv = (x,tv)::m.v2tv}, hyps
+          log "add tysymbol %a" Why3.Pretty.print_ts ts;
+        {m with v2ts = (x,ts)::m.v2ts}, hyps
     | Symb s, [t] when s == cfg.symb_T -> (* object *)
         let m,t = translate_set m t in
-        let id = Why3.Ident.id_fresh name in
+        let id = fresh_id name in
         let f = Why3.Term.create_fsymbol id [] t in
         if Logger.log_enabled() then
           log "add fsymbol %a" Why3.Pretty.print_ls f;
@@ -396,13 +476,25 @@ let translate_goal :
     | Symb s, [t] when s == cfg.symb_P -> (* assumption *)
         let m,t = translate_prop cfg m t in
         m, (name,t)::hyps
-    | _ -> (* predicate symbol *)
-        let m, tys = translate_pred_type cfg m a in
-        let id = Why3.Ident.id_fresh name in
-        let f = Why3.Term.create_psymbol id tys in
-        if Logger.log_enabled() then
-          log "add psymbol %a" Why3.Pretty.print_ls f;
-        {m with v2ls = (x,(f,true))::m.v2ls}, hyps
+    | _ ->
+        try (* predicate symbol *)
+          let m, tys = translate_pred_type cfg m a in
+          let id = fresh_id name in
+          let f = Why3.Term.create_psymbol id tys in
+          if Logger.log_enabled() then
+            log "add psymbol %a" Why3.Pretty.print_ls f;
+          {m with v2ls = (x,(f,true))::m.v2ls}, hyps
+        with Exit ->
+        try (* function symbol *)
+          let m, tys, b = translate_fun_type cfg m a in
+          let id = fresh_id name in
+          let f = Why3.Term.create_fsymbol id tys b in
+          if Logger.log_enabled() then
+            log "add fsymbol %a" Why3.Pretty.print_ls f;
+          {m with v2ls = (x,(f,false))::m.v2ls}, hyps
+        with Exit -> (* assumption whose type is a product *)
+          let m,t = translate_hyp cfg m a in
+          m, (name,t)::hyps
   in
   let translate_env_elt b m = try translate_env_elt b m with Exit -> m in
   let m, hyps = List.fold_right translate_env_elt env (empty_l2y, []) in
@@ -427,6 +519,8 @@ let translate_goal :
   let tsk = List.fold_left add_s2ts_decl tsk m.s2ts in
   let add_t2ts_decl tsk (_,tsym) = Why3.Task.add_ty_decl tsk tsym in
   let tsk = List.fold_left add_t2ts_decl tsk m.t2ts in
+  let add_v2ts_decl tsk (_,tsym) = Why3.Task.add_ty_decl tsk tsym in
+  let tsk = List.fold_left add_v2ts_decl tsk m.v2ts in
   if Logger.log_enabled() then log "%a" Why3.Pretty.print_task tsk;
   (* Add the declarations of term symbols. *)
   let add_s2ls_decl tsk (_,(lsym,_)) = Why3.Task.add_param_decl tsk lsym in

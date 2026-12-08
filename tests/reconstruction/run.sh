@@ -7,7 +7,8 @@ usage() {
     cat <<-EOF
 	Usage: tests/reconstruction/run.sh [-u|--update] [FILE.lp...]
 
-	Checks each FILE (default: every .lp file of tests/reconstruction) with
+	Checks each FILE (default: every .lp file of tests/reconstruction, except
+	debug/slow, whose checks take more than 5 minutes each) with
 	"lambdapi check --experimental-smt-proofs --debug=h", prints the outcome of
 	each why3 call, and compares it with expected.txt.
 
@@ -58,7 +59,8 @@ if [ ${#files[@]} -eq 0 ]; then
     # Not "mapfile": the bash of macOS (3.2) does not have it.
     files=()
     while IFS= read -r f; do files+=("$f"); done \
-        < <(cd "$here" && find . -name '*.lp' | sed 's|^\./||' | sort)
+        < <(cd "$here" && find . -name '*.lp' ! -path './debug/slow/*' \
+                | sed 's|^\./||' | sort)
 fi
 
 die() { echo "error: $*" >&2; exit 2; }
@@ -97,18 +99,16 @@ done
 
 # [outcomes FILE LOG] prints one line per why3 call of FILE, read from the log
 # LOG of its check: FILE, the symbol whose proof makes the call, and the
-# outcome.
+# outcome. It also appends to $bridges the lines of the log that tell what
+# relates the theorem of a translation to its goal, with FILE and the symbol.
+bridges="$OUT/bridges.txt"
 outcomes() {
-    awk -v file="$1" '
+    awk -v file="$1" -v bridges="$bridges" '
     function line_of(s) {
         return match(s, /:[0-9]+:[0-9]/) ? substr(s, RSTART + 1, RLENGTH - 3) + 0 : 0
     }
     function after(s, prefix) {
         return index(s, prefix) ? substr(s, index(s, prefix) + length(prefix)) : s
-    }
-    function holes_of(s) {
-        match(s, /with [0-9]+ holes/)
-        return substr(s, RSTART + 5, RLENGTH - 11)
     }
     # The source: the why3 calls, and the last symbol declared before each.
     FNR == NR {
@@ -127,22 +127,41 @@ outcomes() {
         gsub(/\033\[[0-9;]*m/, "")
         L = line_of($0)
     }
-    /^\[carc\] .* translated \(strict\) in / { mode[L] = "strict" }
+    # The lines about the checking of a translation have no position: they
+    # are about the last call that was translated.
+    /^\[carc\] .* translated \(strict\) in / { mode[L] = "strict"; cur = L }
     /^\[carc\] .* translated \(--admit-unsupported/ {
+        cur = L
         r = after($0, "strict failed: "); sub(/\) in \/.*/, "", r)
         if (match(r, /rule `[^`]*`/)) r = substr(r, RSTART + 6, RLENGTH - 7)
         else gsub(/ /, "_", r)
         mode[L] = "admit=" r
     }
-    /^\[carc\] .* reconstruction with [0-9]+ holes/ {
-        kind = ($0 ~ /\(other builtins\)$/) ? "foreign" : "reconstructed"
-        res[L] = kind " holes=" holes_of($0)
+    /^\[carc\] .* bridge / {
+        printf "%-22s %-14s %s\n", file, name[L], after($0, " bridge ") >> bridges
+        next
     }
+    /^checked with sucess/ { if (cur) res[cur] = "checked"; next }
+    /^Carcara: the translation cannot be checked:/ {
+        # The message is on this line and the next ones, up to an empty line
+        # or to the next entry of the log, which starts with a position or
+        # with "[carc]": lambdapi goes on with the rest of the file.
+        msg = after($0, "checked: "); told = cur
+        if (cur) res[cur] = "not-checked: " substr(msg, 1, 120)
+        next
+    }
+    told && $0 !~ /^[ \t]*$/ && $0 !~ /^\[/ && $0 !~ /^(checked with|Carcara:|Start checking|End checking)/ {
+        s = $0; sub(/^ +/, "", s)
+        msg = msg (msg == "" ? "" : " ") s
+        res[told] = "not-checked: " substr(msg, 1, 120)
+        next
+    }
+    { told = 0 }
     /Carcara: no translation/ {
-        res[L] = "no-translation: " after($0, "): ")
-    }
-    /Carcara: the translation cannot be loaded: / {
-        res[L] = "not-loaded: " after($0, "loaded: ")
+        msg = after($0, "): ")
+        # A panic of Carcara names its thread with a number that changes.
+        sub(/thread [^ ]+ \([0-9]+\) /, "", msg)
+        res[L] = "no-translation: " msg
     }
     red && /Uncaught exception:/ {
         crash = after($0, "Uncaught exception:"); sub(/^ +/, "", crash)
@@ -175,6 +194,7 @@ outcomes() {
 
 summary="$OUT/summary.txt"
 : > "$summary"
+: > "$bridges"
 logs=()
 for f in "${files[@]}"; do
     log="$OUT/logs/${f//\//_}.log"
@@ -192,21 +212,38 @@ cat "$summary"
 echo
 awk '
     { total++ }
-    / reconstructed / { rec++ }
+    / checked( |$)/ { ok++ }
     / admit=/ { adm++ }
-    / foreign / { frg++ }
-    match($0, /holes=[0-9]+/) { holes += substr($0, RSTART + 6, RLENGTH - 6) }
-    / (no-translation|not-loaded): / { fail++ }
+    / not-checked: / { bad++ }
+    / no-translation: / { fail++ }
     / error: / { err++ }
     / crash: / { crash++ }
     / not-reached$/ { nr++ }
     END {
-        printf "%d why3 calls: %d reconstructed (%d with --admit-unsupported), ", \
-            total, rec, adm
-        printf "%d foreign, %d holes in all; ", frg, holes
-        printf "%d not translated/loaded, %d errors, %d crashes, %d not reached\n", \
-            fail, err, crash, nr
+        printf "%d why3 calls: %d checked, %d not checked, %d not translated ", \
+            total, ok, bad, fail
+        printf "(%d translated with --admit-unsupported); ", adm
+        printf "%d errors, %d crashes, %d not reached\n", err, crash, nr
     }' "$summary"
+
+# What relates the theorems to the goals: not compared with expected.txt.
+echo
+echo "What the theorem of a translation needs to close its goal ($bridges):"
+awk '
+    { kind = $3; sub(/:$/, "", kind); n[kind]++ }
+    /: ok$/ { ok[kind]++ }
+    END {
+        split("constant premise result", kinds, " ")
+        for (i = 1; i <= 3; i++) {
+            k = kinds[i]
+            printf "  %-9s %3d as they are, %3d need a proof\n", k "s:", ok[k], n[k] - ok[k]
+        }
+        if (n["parameter"])
+            printf "  %d parameters stand for no term of the goal\n", n["parameter"]
+    }' "$bridges"
+echo "The ones that need a proof:"
+grep -v ': ok$' "$bridges" | sed 's/^/  /'
+echo
 
 # The Alethe rules of the translated proofs.
 sed 's/\x1b\[[0-9;]*m//g' "${logs[@]}" | grep '^\[carc\] .* translated (' \

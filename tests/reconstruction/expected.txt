@@ -1,45 +1,283 @@
-atoms.lp               rule_unfold    reconstructed holes=5
-atoms.lp               def_unfold     reconstructed holes=7
-atoms.lp               opaque_atom    reconstructed holes=3
-atoms.lp               empty_type     reconstructed holes=1
-encoding.lp            mp             foreign holes=5
-fatal/ex_all.lp        ex_all         error: "CVC5" did not find a proof
-fatal/fun_var.lp       fun_var        crash: File "src/handle/why3_tactic.ml", line 253, characters 22-28: Assertion failed.
+atoms.lp               rule_unfold    checked
+atoms.lp               def_unfold     checked
+atoms.lp               opaque_atom    checked
+atoms.lp               empty_type     checked
+debug/fatal/definition.lp definition     checked
+debug/fatal/rewriting.lp rewriting      checked
+debug/fatal/surj_comp.lp surj_comp      checked admit=qnt_join
+debug/names.lp         smt_const      checked
+debug/names.lp         smt_pred       checked
+debug/names.lp         smt_fun        checked
+debug/names.lp         smt_vars       checked
+debug/names.lp         quotes         checked
+debug/names.lp         dash_sym       checked
+debug/names.lp         dash_vars      checked
+debug/names.lp         escaped        checked
+debug/names.lp         greek          checked
+debug/names.lp         infix_name     checked admit=qnt_join
+debug/names.lp         digits         checked
+debug/names.lp         cases          checked
+debug/names.lp         long_name      checked
+debug/names.lp         step_vars      checked
+debug/names.lp         step_hyps      checked
+debug/names.lp         goal_var       checked
+debug/names.lp         goal_hyp       checked
+debug/names.lp         library_type   checked
+debug/names.lp         alethe_cl      checked
+debug/names.lp         library_vars   checked
+debug/names.lp         shadowed       checked admit=aci_simp
+debug/names.lp         bound_names    checked
+debug/names.lp         bound_twice    checked admit=aci_simp
+debug/pelletier_full.lp pel35          checked admit=qnt_join
+debug/pelletier_full.lp pel39          checked
+debug/pelletier_full.lp pel43          checked admit=qnt_join
+debug/pelletier_full.lp pel44          checked
+debug/pelletier_full.lp pel57          checked admit=qnt_join
+debug/pelletier_full.lp pel59          checked
+debug/pelletier_mono.lp pel18          checked admit=miniscope_split
+debug/pelletier_mono.lp pel19          checked admit=qnt_join
+debug/pelletier_mono.lp pel20          checked admit=qnt_join
+debug/pelletier_mono.lp pel22          checked
+debug/pelletier_mono.lp pel23          checked admit=miniscope_split
+debug/pelletier_mono.lp pel24          checked admit=aci_simp
+debug/pelletier_mono.lp pel25          checked
+debug/pelletier_mono.lp pel27          checked admit=aci_simp
+debug/pelletier_mono.lp pel30          checked
+debug/pelletier_mono.lp pel31          checked
+debug/pelletier_mono.lp pel32          checked admit=aci_simp
+debug/pelletier_mono.lp pel33          checked admit=aci_simp
+debug/pelletier_prop.lp pel1           checked admit=not_equiv1
+debug/pelletier_prop.lp pel2           checked
+debug/pelletier_prop.lp pel3           checked
+debug/pelletier_prop.lp pel4           checked admit=not_equiv1
+debug/pelletier_prop.lp pel5           checked
+debug/pelletier_prop.lp pel6           checked
+debug/pelletier_prop.lp pel7           checked
+debug/pelletier_prop.lp pel8           checked
+debug/pelletier_prop.lp pel9           checked admit=aci_simp
+debug/pelletier_prop.lp pel10          checked
+debug/pelletier_prop.lp pel11          checked
+debug/pelletier_prop.lp pel12          checked admit=not_equiv1
+debug/pelletier_prop.lp pel13          checked admit=not_equiv1
+debug/pelletier_prop.lp pel14          checked admit=not_equiv1
+debug/pelletier_prop.lp pel15          checked admit=not_equiv1
+debug/pelletier_prop.lp pel16          checked
+debug/pelletier_prop.lp pel17          checked admit=aci_simp
+debug/shapes.lp        chain8         checked
+debug/shapes.lp        chain_one_hyp  checked
+debug/shapes.lp        chain_goal     checked
+debug/shapes.lp        conj8_elim     checked
+debug/shapes.lp        conj6_intro    checked admit=aci_simp
+debug/shapes.lp        conj_perm      checked admit=aci_simp
+debug/shapes.lp        disj_perm      checked admit=aci_simp
+debug/shapes.lp        cases4         checked admit=aci_simp
+debug/shapes.lp        pigeons        checked
+debug/shapes.lp        iff_chain      checked
+debug/shapes.lp        iff_nested     checked
+debug/shapes.lp        deep_imp       checked
+debug/shapes.lp        mixed          checked
+debug/shapes.lp        unused7        checked
+debug/shapes.lp        contra_hyps    checked
+debug/shapes.lp        goal_top       checked
+debug/shapes.lp        goal_bot       checked
+debug/shapes.lp        hyp_bot        checked
+debug/shapes.lp        inst3          checked admit=aci_simp
+debug/shapes.lp        inst_iter      checked
+debug/shapes.lp        inst_two_vars  checked admit=qnt_join
+debug/shapes.lp        inst_term      checked admit=qnt_join
+debug/shapes.lp        inst_four_vars checked admit=qnt_join
+debug/shapes.lp        deep_term      checked
+debug/shapes.lp        witness        checked
+debug/shapes.lp        witness_and    checked
+debug/shapes.lp        ex_elim        checked
+debug/shapes.lp        all_ex         checked
+debug/shapes.lp        ex_all         checked
+debug/shapes.lp        all_swap       checked admit=qnt_join
+debug/shapes.lp        ex_swap        checked admit=qnt_join
+debug/shapes.lp        all_and        checked admit=miniscope_distribute
+debug/shapes.lp        ex_or          checked admit=miniscope_distribute
+debug/shapes.lp        not_all        checked admit=not_equiv1
+debug/shapes.lp        not_ex         checked admit=not_equiv1
+debug/shapes.lp        all_under_or   checked admit=miniscope_split
+debug/shapes.lp        ex_under_and   checked admit=miniscope_split
+debug/shapes.lp        all_under_imp  checked admit=miniscope_split
+debug/shapes.lp        alternation    checked admit=miniscope_distribute
+debug/shapes.lp        nested_ex      checked admit=qnt_join
+debug/theory.lp        le_chain       checked admit=qnt_join
+debug/theory.lp        lt_asym        checked admit=qnt_join
+debug/theory.lp        total_refl     checked admit=aci_simp
+debug/theory.lp        least_unique   checked admit=qnt_join
+debug/theory.lp        upper_bound    checked admit=qnt_join
+debug/theory.lp        monotone       checked admit=qnt_join
+debug/theory.lp        serial_refl    checked admit=qnt_join
+debug/theory.lp        euclid_sym     checked admit=qnt_join
+debug/theory.lp        congruence     checked admit=qnt_join
+debug/theory.lp        inj_comp       checked admit=qnt_join
+debug/theory.lp        image          checked
+debug/theory.lp        subset_trans   checked
+debug/theory.lp        disjoint_subset checked
+debug/theory.lp        inter_union    checked
+debug/theory.lp        nonempty_subset checked
+debug/theory.lp        drinker        checked admit=miniscope_distribute
+debug/theory.lp        map_pred       checked
+debug/theory.lp        map_all        checked
+debug/theory.lp        map_ex         checked
+debug/usage.lp         named          checked
+debug/usage.lp         half_named     checked
+debug/usage.lp         local_vars     checked
+debug/usage.lp         goal_prod      checked
+debug/usage.lp         prod_after     checked
+debug/usage.lp         implicit       checked
+debug/usage.lp         two_calls      checked
+debug/usage.lp         two_calls      checked
+debug/usage.lp         with_have      checked
+debug/usage.lp         with_have      checked
+debug/usage.lp         after_apply    checked
+debug/usage.lp         simplified     checked
+debug/usage.lp         with_set       checked
+debug/usage.lp         unused_fun     checked
+debug/usage.lp         unused_pred    checked
+debug/usage.lp         unused_set     checked
+debug/usage.lp         pred_var       checked
+debug/usage.lp         fun_var        checked
+debug/usage.lp         unused_ho_hyp  checked
+debug/usage.lp         hyp_arrow      checked
+debug/usage.lp         hyp_prod       checked
+debug/usage.lp         hyp_mixed      checked
+debug/usage.lp         hyp_simplified checked admit=aci_simp
+encoding.lp            mp             checked
 fatal/invalid.lp       invalid        error: "CVC5" did not find a proof
-fatal/no_require.lp    mp             error: The reconstruction of this proof uses Carcara's library. Add to the file: require alethe.core alethe.prop alethe.rare.prop;
-fatal/poly.lp          poly           crash: This declaration isn't supported: predicate (=) 'a 'a
-fol.lp                 ground         reconstructed holes=5
-fol.lp                 ex3b           reconstructed holes=7
-fol.lp                 ex2            reconstructed holes=7
-fol.lp                 uf             reconstructed holes=7
-fol.lp                 inst           reconstructed holes=5
-fol.lp                 ex_intro       reconstructed holes=5
-fol.lp                 all_mp         reconstructed holes=6
-fol.lp                 ex_mono        reconstructed holes=6
-fol.lp                 all_premise    reconstructed holes=5
-fol.lp                 all_swap       reconstructed holes=4 admit=qnt_join
-fol.lp                 not_all        reconstructed holes=4
-fol.lp                 dns            reconstructed holes=4
-prop.lp                id             reconstructed holes=2
-prop.lp                and_elim       reconstructed holes=2
-prop.lp                or_intro       reconstructed holes=2
-prop.lp                mp             reconstructed holes=3
-prop.lp                ex1            reconstructed holes=3
-prop.lp                mt             reconstructed holes=3
-prop.lp                curry          reconstructed holes=2
-prop.lp                imp_premise    reconstructed holes=3
-prop.lp                triple_neg     reconstructed holes=2
-prop.lp                iff_elim       reconstructed holes=3
-prop.lp                iff_trans      reconstructed holes=3
-prop.lp                syllogism      reconstructed holes=1
-prop.lp                and_comm       reconstructed holes=1
-prop.lp                or_elim        reconstructed holes=4
-prop.lp                top_intro      reconstructed holes=1
-prop.lp                bot_elim       reconstructed holes=2
-prop.lp                distrib        reconstructed holes=1 admit=not_equiv1
-prop.lp                de_morgan      reconstructed holes=1 admit=not_equiv1
-prop.lp                em             reconstructed holes=1
-prop.lp                dne            reconstructed holes=2
-prop.lp                peirce         reconstructed holes=1
-prop.lp                contra         reconstructed holes=2
-prop.lp                not_and        reconstructed holes=2
+fatal/no_require.lp    mp             checked
+fatal/poly.lp          poly           checked admit=not_equiv1
+fol.lp                 ground         checked
+fol.lp                 ex3b           checked
+fol.lp                 ex2            checked
+fol.lp                 uf             checked
+fol.lp                 fun_var        checked
+fol.lp                 inst           checked
+fol.lp                 ex_intro       checked
+fol.lp                 all_mp         checked
+fol.lp                 ex_mono        checked
+fol.lp                 all_premise    checked
+fol.lp                 all_swap       checked admit=qnt_join
+fol.lp                 ex_all         checked
+fol.lp                 not_all        checked
+fol.lp                 dns            checked
+prop.lp                id             checked
+prop.lp                and_elim       checked
+prop.lp                or_intro       checked
+prop.lp                mp             checked
+prop.lp                ex1            checked
+prop.lp                mt             checked
+prop.lp                curry          checked
+prop.lp                imp_premise    checked
+prop.lp                triple_neg     checked
+prop.lp                iff_elim       checked
+prop.lp                iff_trans      checked
+prop.lp                syllogism      checked
+prop.lp                and_comm       checked
+prop.lp                or_elim        checked
+prop.lp                top_intro      checked
+prop.lp                bot_elim       checked
+prop.lp                distrib        checked admit=not_equiv1
+prop.lp                de_morgan      checked admit=not_equiv1
+prop.lp                em             checked
+prop.lp                dne            checked
+prop.lp                peirce         checked
+prop.lp                contra         checked
+prop.lp                not_and        checked
+schemas/and.lp         top_and_h      checked
+schemas/and.lp         top_and_g      checked
+schemas/and.lp         and_top_h      checked
+schemas/and.lp         and_top_g      checked
+schemas/and.lp         bot_and_h      checked
+schemas/and.lp         bot_and_g      checked
+schemas/and.lp         and_bot_h      checked
+schemas/and.lp         and_bot_g      checked
+schemas/and.lp         and_same_h     checked
+schemas/and.lp         and_same_g     checked
+schemas/iff.lp         top_iff_h      checked
+schemas/iff.lp         top_iff_g      checked
+schemas/iff.lp         iff_top_h      checked
+schemas/iff.lp         iff_top_g      checked
+schemas/iff.lp         bot_iff_h      checked
+schemas/iff.lp         bot_iff_g      checked
+schemas/iff.lp         iff_bot_h      checked
+schemas/iff.lp         iff_bot_g      checked
+schemas/iff.lp         iff_same_h     checked
+schemas/iff.lp         iff_same_g     checked
+schemas/imp.lp         top_imp_h      checked
+schemas/imp.lp         top_imp_g      checked
+schemas/imp.lp         imp_top_h      checked
+schemas/imp.lp         imp_top_g      checked
+schemas/imp.lp         bot_imp_h      checked
+schemas/imp.lp         bot_imp_g      checked
+schemas/imp.lp         imp_bot_h      checked
+schemas/imp.lp         imp_bot_g      checked
+schemas/imp.lp         imp_same_h     checked
+schemas/imp.lp         imp_same_g     checked
+schemas/misc.lp        hyp_twice      checked
+schemas/misc.lp        hyp_twice_simp checked
+schemas/misc.lp        hyp_not_goal   checked
+schemas/misc.lp        hyp_unused     checked
+schemas/misc.lp        hyp_top        checked
+schemas/misc.lp        no_hyp         checked
+schemas/misc.lp        goal_bot       checked
+schemas/misc.lp        iff_hyp        checked
+schemas/misc.lp        iff_goal       checked
+schemas/misc.lp        not_goal       checked
+schemas/misc.lp        all_goal       checked
+schemas/misc.lp        ex_goal        checked
+schemas/misc.lp        ex_hyp         checked admit=aci_simp
+schemas/nested.lp      in_and_l_h     checked
+schemas/nested.lp      in_and_l_g     checked
+schemas/nested.lp      in_and_r_h     checked
+schemas/nested.lp      in_and_r_g     checked
+schemas/nested.lp      in_or_l_h      checked
+schemas/nested.lp      in_or_l_g      checked
+schemas/nested.lp      in_or_r_h      checked
+schemas/nested.lp      in_or_r_g      checked
+schemas/nested.lp      in_imp_l_h     checked
+schemas/nested.lp      in_imp_l_g     checked
+schemas/nested.lp      in_imp_r_h     checked
+schemas/nested.lp      in_imp_r_g     checked
+schemas/nested.lp      in_not_h       checked
+schemas/nested.lp      in_not_g       checked
+schemas/nested.lp      in_iff_h       checked
+schemas/nested.lp      in_iff_g       checked
+schemas/nested.lp      in_all_h       checked
+schemas/nested.lp      in_all_g       checked
+schemas/nested.lp      in_ex_h        checked
+schemas/nested.lp      in_ex_g        checked
+schemas/nested.lp      in_and_imp_top_h checked
+schemas/nested.lp      in_and_imp_top_g checked
+schemas/nested.lp      in_and_imp_same_h checked
+schemas/nested.lp      in_and_imp_same_g checked
+schemas/nested.lp      in_and_top_imp_h checked
+schemas/nested.lp      in_and_top_imp_g checked
+schemas/nested.lp      in_and_all_unused_h checked
+schemas/nested.lp      in_and_all_unused_g checked
+schemas/not.lp         not_top_h      checked
+schemas/not.lp         not_top_g      checked
+schemas/not.lp         not_bot_h      checked
+schemas/not.lp         not_bot_g      checked
+schemas/not.lp         not_not_h      checked
+schemas/not.lp         not_not_g      checked
+schemas/or.lp          top_or_h       checked
+schemas/or.lp          top_or_g       checked
+schemas/or.lp          or_top_h       checked
+schemas/or.lp          or_top_g       checked
+schemas/or.lp          bot_or_h       checked
+schemas/or.lp          bot_or_g       checked
+schemas/or.lp          or_bot_h       checked
+schemas/or.lp          or_bot_g       checked
+schemas/or.lp          or_same_h      checked
+schemas/or.lp          or_same_g      checked
+schemas/quant.lp       all_unused_h   checked
+schemas/quant.lp       all_unused_g   checked
+schemas/quant.lp       ex_unused_h    checked
+schemas/quant.lp       ex_unused_g    checked
+schemas/quant.lp       all_drop_h     checked
+schemas/quant.lp       all_drop_g     checked
+schemas/quant.lp       ex_drop_h      checked
+schemas/quant.lp       ex_drop_g      checked
