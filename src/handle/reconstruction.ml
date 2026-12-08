@@ -268,12 +268,12 @@ let simp : elaboration = fun ss ctx source target ->
     all of them, used or not, since Carcara declares them before its
     lemmas. The proof of a lemma is not changed: it only starts with tactics
     that introduce the parameters and that give its meaning back to the
-    name [t] of each previous lemma, which is now [t x₁ … xₖ] where
-    [x₁ … xₖ] are the parameters. The lemmas are also renamed when the
-    current module already has a symbol of that name (e.g. the [t0] of a
-    previous call of the tactic), with [Name.get_safe_prefix]. With
-    "--no-sharing" (see [options]), the symbols that are declared are only
-    lemmas, with a proof. *)
+    name [t] of each previous lemma that it mentions, which is now
+    [t x₁ … xₖ] where [x₁ … xₖ] are the parameters. The lemmas are also
+    renamed when the current module already has a symbol of that name (e.g.
+    the [t0] of a previous call of the tactic), with
+    [Name.get_safe_prefix]. With "--no-sharing" (see [options]), the
+    symbols that are declared are only lemmas, with a proof. *)
 module Lift = struct
   open Pos
   open Parsing.Syntax
@@ -302,9 +302,16 @@ module Lift = struct
     in
     let params = List.filter_map param cmds in
     let args = List.map (fun (x, a) -> [Some x], Some a, false) params in
-    (* The tactics at the start of the proof of the lemma at [pos], given
-       the old and the new name of each previous lemma, last one first. *)
-    let intro pos previous =
+    (* The tactics at the start of the proof of the lemma [cmd] at [pos],
+       given the old and the new name of each previous lemma, last one
+       first. A previous lemma that [cmd] does not mention gets no [set]
+       step: with one for every lemma, the context of each goal, hence the
+       cost of each tactic, grows with the file. *)
+    let intro pos cmd previous =
+      let mentioned =
+        let add s (x : p_qident) = StrSet.add (snd x.elt) s in
+        fold_idents add StrSet.empty [cmd]
+      in
       let at x = Pos.make pos x in
       let ident x = at (P_Iden (at ([], x), false)) in
       let step t = Tactic (at t, []) in
@@ -313,7 +320,8 @@ module Lift = struct
           (ident t) params
       in
       let set (old, name) =
-        if params = [] && old = name then None
+        if not (StrSet.mem old mentioned) || (params = [] && old = name)
+        then None
         else Some (step (P_tac_set (at old, applied name)))
       in
       let assume =
@@ -341,7 +349,7 @@ module Lift = struct
             fatal pos "Unexpected definition of %s (shared terms)." old;
           let name, used = Name.get_safe_prefix old used in
           let proof =
-            match intro pos previous, ps.p_sym_prf with
+            match intro pos cmd previous, ps.p_sym_prf with
             | _, None -> None
             | [], prf -> prf
             | steps, Some ([], e) -> Some ([steps], e)
